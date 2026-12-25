@@ -166,6 +166,17 @@ export function makeMaterials() {
     pitch: flat(256, 41, (S) => { S.rect(0, 0, 256, 256, '#a5563e', 120, 240); S.speckle(20); }, 1),
     quay: flat(512, 42, (S) => { ashlar(S, 0, 0, 512, 512, 128, 64, '#8f8a7c', .3, .55); S.grime(.3, 80); S.speckle(20); }, 4),
   };
+  // matières des monuments
+  const pierre = (seed, c, v, j) => flat(1024, seed, (S) => { ashlar(S, 0, 0, 1024, 1024, 204.8, 85.33, c, v, j); S.grime(.07, 120); S.speckle(14); }, 3.5);
+  M.granit = pierre(71, '#a08d74', .4, .68); M.tuf = pierre(72, '#ebe1ca', .07, .84); M.uni = flat(128, 73, (S) => { S.rect(0, 0, 128, 128, '#efe9dc', 125, 190); S.speckle(12); }, 1);
+  M.briques = flat(1024, 74, (S) => { S.rect(0, 0, 1024, 1024, '#b9a78d', 95, 235); for (let r = 0; r < 32; r++) for (let i = -1; i < 16; i++) { const d = Math.abs(((i + 16) % 4) + (r % 2) / 2 - 2) * 2 + Math.abs((r % 8) - 4), k = d >= 4 || d < 1.5; S.rect(i * 64 + (r % 2) * 32 + 2, r * 32 + 2, 60, 27, shade(k ? '#c65f3e' : '#efd09a', i < 0 || i == 15 ? 1 : .86 + S.r() * .28), 135, 225); } S.grime(.12, 60); }, 3);
+  for (const l of [0, 1]) { const S = new Sheet(256, 512, 75 + l); glass(S, 0, 0, 256, 512, 3, 6, '#e9e5d8', !l); M['vitre' + l] = S.mat({ n: 2 }); }
+  { const S = new Sheet(512, 512, 78); glass(S, 0, 0, 512, 512, 8, 3, '#7d9a98', true); M.verriere = S.mat({ n: 2 }); }
+  M.porte = flat(256, 79, (S) => { S.rect(0, 0, 256, 256, '#5b3a24', 120, 150); for (const x of [14, 138]) for (const [y, h] of [[14, 66], [94, 66], [174, 68]]) { S.rect(x, y, 104, h, '#43291a', 80); S.rect(x + 10, y + 9, 84, h - 18, '#6d4830', 150); } S.rect(126, 0, 4, 256, '#1d120b', 30); S.rect(134, 120, 9, 9, '#caa24c', 200, 60); }, 4);
+  M.grille = flat(256, 80, (S) => { S.rect(0, 0, 256, 256, '#20272b', 60, 200); for (let x = 6; x < 256; x += 25) S.rect(x, 0, 8, 256, '#7d9a98', 200, 130); for (const y of [0, 96, 240]) S.rect(0, y, 256, 14, '#6e8a88', 210, 130); }, 3);
+  M.zinc = flat(512, 81, (S) => { S.rect(0, 0, 512, 512, '#8d979c', 120, 120); for (let x = 0; x < 512; x += 64) { S.rect(x, 0, 6, 512, '#a9b2b6', 220, 110); S.rect(x + 6, 0, 5, 512, 'rgba(30,36,42,.4)', 90); } S.grime(.2, 40); S.speckle(8); }, 2.5);
+  M.or = new THREE.MeshStandardMaterial({ color: 0xe5b040, metalness: .9, roughness: .28 });
+  { const c = mk(64, 64), g = c.getContext('2d'); g.fillStyle = g.strokeStyle = '#e8b544'; g.lineWidth = 5; g.fillRect(0, 56, 64, 8); g.fillRect(29, 6, 6, 52); g.beginPath(); g.arc(32, 14, 8, 0, 7); g.fill(); g.beginPath(); g.arc(12, 46, 14, -1.6, 1); g.arc(52, 46, 14, 2.1, 4.7); g.stroke(); M.crete = new THREE.MeshStandardMaterial({ map: tex(c), alphaTest: .4, side: 2, metalness: .7, roughness: .35 }); }
   const D = new Sheet(256, 256, 51); D.rect(0, 0, 256, 256, '#cfc5b0', 150, 225, '#000'); glass(D, 52, 40, 152, 190, 2, 3, '#ece8de', true); M.dormer = D.mat();
   for (const k of ['ground', 'plaza', 'cobble', 'asphalt', 'kerb', 'grass', 'sand', 'pitch']) { M[k].vertexColors = false; M[k].polygonOffset = true; }
   // garde-corps

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng, SHOPS, mk, tex } from './textures.js';
+import { customOf, monuments, placesLife } from './places.js';
 
 const CELL = 250, G = 12;
 const V2 = (x, y) => new THREE.Vector2(x, y);
@@ -50,7 +51,7 @@ export class City {
   async build(progress) {
     const D = this.D; this.index(); this.graphs(); progress(.1); await 0;
     this.spotsOnWalls(); let n = 0; for (const b of D.b) { this.building(b); if (++n % 500 == 0) { progress(.1 + .4 * n / D.b.length); await new Promise((r) => setTimeout(r)); } }
-    this.landmarks(); this.ground(); progress(.65); await new Promise((r) => setTimeout(r)); this.river(); this.trees(); this.furniture(); progress(.85); await new Promise((r) => setTimeout(r));
+    this.landmarks(); this.ground(); progress(.65); await new Promise((r) => setTimeout(r)); this.river(); this.trees(); this.furniture(); placesLife(this); progress(.85); await new Promise((r) => setTimeout(r));
     for (const [k, b] of this.chunks) { const m = k.split('|')[1], me = new THREE.Mesh(b.geo(), this.M[m]); const gr = m[0] == '_'; me.receiveShadow = true; me.castShadow = !gr && m != 'rail'; me.matrixAutoUpdate = false; this.group.add(me); }
     this.chunks.clear(); this.nightMats = Object.values(this.M).filter((m) => m.emissiveMap); this.map(); progress(1);
   }
@@ -78,11 +79,11 @@ export class City {
   }
   building(b) {
     const R = rng((b.bb[0] * 73 + b.bb[1] * 131) | 0), k = b.k, cx = (b.bb[0] + b.bb[2]) / 2, cz = (b.bb[1] + b.bb[3]) / 2; const tl = TINTS[k], T = lin(tl[R() * tl.length | 0], .93 + R() * .12), T0 = T.map((v) => v * .62);
-    const big = k == 'grand', ch = k == 'church', sh = big ? 5 : 3, gh = ch || big ? 0 : 3.7, up = big ? Math.max(2, Math.min(b.l, 3)) : ch ? 0 : b.l - 1, H = b.H = ch ? 5 + b.l * 2.4 : gh + up * sh + .3;
+    const big = k == 'grand', ch = k == 'church', sh = big ? 5 : 3, gh = ch || big ? 0 : 3.7, up = big ? Math.max(2, Math.min(b.l, 3)) : ch ? 0 : b.l - 1, cu = customOf(b), H = b.H = cu ? cu.H : ch ? 5 + b.l * 2.4 : gh + up * sh + .3;
     const mU = k == 'timber' ? 'timber' + (R() * 4 | 0) : k == 'plaster' ? 'plaster' + (R() * 2 | 0) : k, mG = k == 'modern' ? 'g_modern' : R() < .5 ? 'g_stone0' : 'g_stone1'; const seed = R() * 4 | 0;
     const wall = (r, hole) => {
       const n = r.length; for (let i = 0; i < n; i++) {
-        const a = r[i], c = r[(i + 1) % n], dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz); if (L < .05) continue; const nx = dz / L, nz = -dx / L; this.addSeg(a[0], a[1], c[0], c[1], H);
+        const a = r[i], c = r[(i + 1) % n], dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz); if (L < .05) continue; const nx = dz / L, nz = -dx / L; this.addSeg(a[0], a[1], c[0], c[1], H); if (cu) continue;
         const q = (m, y0, y1, u0, u1, v0, v1, c0, c1, o = 0) => { const B = this.buf(cx, cz, m), ox = nx * o, oz = nz * o; const s = B.v(c[0] + ox, y0, c[1] + oz, nx, 0, nz, u0, v0, c0); B.v(a[0] + ox, y0, a[1] + oz, nx, 0, nz, u1, v0, c0); B.v(a[0] + ox, y1, a[1] + oz, nx, 0, nz, u1, v1, c1); B.v(c[0] + ox, y1, c[1] + oz, nx, 0, nz, u0, v1, c1); B.i.push(s, s + 1, s + 2, s, s + 2, s + 3); };
         if (ch) { const w = Math.round(L / 6) / 2; q('church', 0, H, L < 3.5 ? 0 : 0, L < 3.5 ? .06 : Math.max(.5, w), 0, 1, T0, T); continue; }
         const nb = L < 1.5 ? 0 : Math.max(1, Math.round(L / (big ? 3.6 : 2.7))), u0 = nb ? ((seed + i) % 4) / 4 : 0, u1 = nb ? u0 + nb / 4 : .02;
@@ -90,14 +91,15 @@ export class City {
         if (!hole && this.shopEdges.has(a.join())) { const ns = Math.max(1, Math.round(L / 5.4)), s = (R() * 8 | 0) / 8; q('g_shop', 0, gh, s, s + ns / 8, 0, 1, lin('#fff', .7), lin('#fff')); } else q(mG, 0, gh, u0, u1, 0, 1, T0, T);
         if (up > 0) { const v0 = (seed % 3) / 3; q(mU, gh, H, u0, u1, v0, v0 + up / 3, T, T, k == 'timber' && L > 3 && !hole ? .18 : 0); }
       }
+      if (cu) return;
       // corniche
       const off = k == 'timber' ? .5 : big ? .7 : k == 'modern' ? .12 : .34, hh = big ? .8 : .32, B = this.buf(cx, cz, 'trim'), P = r.map((p, i) => { const a = r[(i + n - 1) % n], c = r[(i + 1) % n]; let l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1; const n1 = [(p[1] - a[1]) / l1, -(p[0] - a[0]) / l1], n2 = [(c[1] - p[1]) / l2, -(c[0] - p[0]) / l2]; const d = Math.max(.5, 1 + n1[0] * n2[0] + n1[1] * n2[1]); return [p[0] + (n1[0] + n2[0]) / d * off, p[1] + (n1[1] + n2[1]) / d * off]; }), TT = k == 'timber' ? lin('#6a5140') : T, y1 = H + .04, y0 = y1 - hh;
       for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = P[i], c = P[j], ai = r[i], ci = r[j], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < .05) continue; const nx = (c[1] - a[1]) / L, nz = -(c[0] - a[0]) / L; let s = B.v(c[0], y0, c[1], nx, 0, nz, 0, 0, TT); B.v(a[0], y0, a[1], nx, 0, nz, L / 2, 0, TT); B.v(a[0], y1, a[1], nx, 0, nz, L / 2, .3, TT); B.v(c[0], y1, c[1], nx, 0, nz, 0, .3, TT); B.i.push(s, s + 1, s + 2, s, s + 2, s + 3); s = B.v(ci[0], y0 - .15, ci[1], 0, -1, 0, 0, 0, T0); B.v(ai[0], y0 - .15, ai[1], 0, -1, 0, L / 2, 0, T0); B.v(a[0], y0, a[1], 0, -1, 0, L / 2, .2, T0); B.v(c[0], y0, c[1], 0, -1, 0, 0, .2, T0); B.i.push(s, s + 1, s + 2, s, s + 2, s + 3); s = B.v(c[0], y1, c[1], 0, 1, 0, 0, 0, TT); B.v(a[0], y1, a[1], 0, 1, 0, 1, 0, TT); B.v(ai[0], y1 + .02, ai[1], 0, 1, 0, 1, 1, TT); B.v(ci[0], y1 + .02, ci[1], 0, 1, 0, 0, 1, TT); B.i.push(s, s + 1, s + 2, s, s + 2, s + 3); }
     };
-    wall(b.r, false); b.hr.forEach((h) => wall(h, true));
+    wall(b.r, false); b.hr.forEach((h) => wall(h, true)); if (cu && cu.rise == null) { b.top = H + 8; return; }
     if (b.rv) {
       const B = this.buf(cx, cz, 'slate'), v = []; let mt = 0; for (let i = 0; i < b.rv.length; i += 3) { v.push([b.rv[i], b.rv[i + 1], b.rv[i + 2]]); mt = Math.max(mt, b.rv[i + 2]); }
-      const sl = Math.min(ch ? 1.25 : big ? 1.1 : k == 'timber' ? 1.15 : .95, (big || ch ? 12 : 7) / Math.max(mt, 1)), sc = lin(['#ffffff', '#e8eaf0', '#f4ede6'][R() * 3 | 0]); b.top = H + mt * sl;
+      const sl = cu ? cu.rise / mt : Math.min(ch ? 1.25 : big ? 1.1 : k == 'timber' ? 1.15 : .95, (big || ch ? 12 : 7) / Math.max(mt, 1)), sc = lin(['#ffffff', '#e8eaf0', '#f4ede6'][R() * 3 | 0]); b.top = H + mt * sl;
       for (const f of b.rf) {
         let q = f.map((i) => v[i]); if (q.length < 3) continue; const base = q.filter((p) => p[2] < .02); const y = (p) => H + p[2] * sl; const e = base.length > 1 ? [base[0], base[base.length - 1]] : [q[0], q[1]]; let ex = e[1][0] - e[0][0], ez = e[1][1] - e[0][1]; const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
         const P = q.map((p) => new THREE.Vector3(p[0], y(p), p[1])); const nn = new THREE.Vector3; for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length]; nn.x += (a.y - c.y) * (a.z + c.z); nn.y += (a.z - c.z) * (a.x + c.x); nn.z += (a.x - c.x) * (a.y + c.y); } nn.normalize(); if (nn.y < 0) nn.negate();
@@ -107,7 +109,7 @@ export class City {
         const tri = THREE.ShapeUtils.triangulateShape(q.map((p) => V2(p[0], p[1])), []), s0 = Math.hypot(1, sl); const s = q.map((p) => B.v(p[0], y(p), p[1], nn.x, nn.y, nn.z, (p[0] * ex + p[1] * ez) / 4, p[2] * s0 / 4, sc));
         for (const t of tri) { const [a, c, d] = t.map((i) => q[i]); const cr = (c[0] - a[0]) * (d[1] - a[1]) - (c[1] - a[1]) * (d[0] - a[0]); const o = cr < 0 ? t : [t[0], t[2], t[1]]; B.i.push(...o.map((i) => s[i])); }
         // lucarnes
-        if (!ch && base.length > 1 && el > 5 && mt > 2.6 && b.l > 2 && R() < .8) { const nd = Math.min(5, Math.floor(el / 4.2)); const hx = -ez, hz = ex; const mid = q.reduce((a, p) => [a[0] + p[0] / q.length, a[1] + p[1] / q.length], [0, 0]); const sgn = ((mid[0] - e[0][0]) * hx + (mid[1] - e[0][1]) * hz) > 0 ? 1 : -1; for (let i = 0; i < nd; i++) { const t = (i + .5) / nd * el, x = e[0][0] + ex * t + hx * sgn * .55, z = e[0][1] + ez * t + hz * sgn * .55; this.dormer(cx, cz, x, z, hx * sgn, hz * sgn, H + .5 * sl, 1.05 + (big ? .5 : 0), T); } }
+        if (!ch && base.length > 1 && el > 5 && mt > 2.6 && b.l > 2 && R() < .8) { const nd = Math.min(5, Math.floor(el / 4.2)); const hx = -ez, hz = ex; const mid = q.reduce((a, p) => [a[0] + p[0] / q.length, a[1] + p[1] / q.length], [0, 0]); const sgn = ((mid[0] - e[0][0]) * hx + (mid[1] - e[0][1]) * hz) > 0 ? 1 : -1; for (let i = 0; i < nd; i++) { const t = (i + .5) / nd * el, x = e[0][0] + ex * t + hx * sgn * .55, z = e[0][1] + ez * t + hz * sgn * .55; this.dormer(cx, cz, x, z, hx * sgn, hz * sgn, H + .5 * sl, cu ? cu.dorm : 1.05 + (big ? .5 : 0), T); } }
       }
       // cheminées
       const hi = v.filter((p) => p[2] > mt * .7); if (!ch && hi.length) for (let i = 0; i < (b.l > 2 ? 2 : 1); i++) { const p = hi[R() * hi.length | 0]; this.box(cx, cz, 'trim', p[0], H + p[2] * sl + .5, p[1], .55 + R() * .5, 1.7, .4 + R() * .2, R() * 3, lin(['#c09078', '#d8cdb8', '#b0806a'][R() * 3 | 0])); }
@@ -128,13 +130,7 @@ export class City {
     const F = (re) => this.D.b.find((b) => re.test(b.n || '')), W = [1, 1, 1], st = lin('#fff6e4'); const lathe = (b, m, x, z, pts, seg = 24, c = W) => { const g = new THREE.LatheGeometry(pts.map((p) => V2(p[0], p[1])), seg); g.translate(x, 0, z); this.geo(x, z, m, g, c); }; const put = (m, g, x, y, z, c = W) => { g.translate(x, y, z); this.geo(x, z, m, g, c); };
     const column = (x, y, z, r, h) => { put('trim', new THREE.CylinderGeometry(r * .86, r, h, 10), x, y + h / 2, z, st); put('trim', new THREE.BoxGeometry(r * 2.6, .3, r * 2.6), x, y + h, z, st); };
     const spin = (g, k = 1) => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * k, u.getY(i)); return g; };
-    // Mairie : beffroi au dôme bulbeux
-    let b = F(/Hôtel-de-Ville de R/); if (b) {
-      const x = -2, z = -1, H = b.H; put('grand', new THREE.BoxGeometry(8, H + 10, 8), x, (H + 10) / 2, z, st); for (const [a, b, c, d] of [[-4, -4, 4, -4], [4, -4, 4, 4], [4, 4, -4, 4], [-4, 4, -4, -4]]) this.addSeg(x + a, z + b, x + c, z + d, H); { const e = { r: [[x - 4, z - 4], [x + 4, z - 4], [x + 4, z + 4], [x - 4, z + 4]], h: [] }; for (const i of [-1, 0]) for (const j of [-1, 0]) { const k = i * 10007 + j; if (!this.bgrid.has(k)) this.bgrid.set(k, []); this.bgrid.get(k).push(e); } } put('trim', new THREE.BoxGeometry(9.2, .7, 9.2), x, H + 10, z, st); put('trim', new THREE.BoxGeometry(7, 5, 7), x, H + 12.8, z, st);
-      const c = mk(256, 256), g = c.getContext('2d'); g.fillStyle = '#e4d9bf'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#f6f1e2'; g.beginPath(); g.arc(128, 128, 110, 0, 7); g.fill(); g.strokeStyle = '#b8923c'; g.lineWidth = 9; g.stroke(); g.fillStyle = '#22242a'; for (let i = 0; i < 12; i++) { g.save(); g.translate(128, 128); g.rotate(i * Math.PI / 6); g.fillRect(-4, -100, 8, i % 3 ? 14 : 24); g.restore(); } g.lineWidth = 9; g.strokeStyle = '#22242a'; g.lineCap = 'round'; g.beginPath(); g.moveTo(128, 128); g.lineTo(90, 88); g.moveTo(128, 128); g.lineTo(150, 48); g.stroke();
-      const cm = new THREE.MeshStandardMaterial({ map: tex(c), emissiveMap: tex(c), emissive: 0xffffff, emissiveIntensity: 0, roughness: .7 }); this.M.clock = cm; for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), cm); m.position.set(x + Math.sin(i * Math.PI / 2) * 3.55, H + 12.8, z + Math.cos(i * Math.PI / 2) * 3.55); m.rotation.y = i * Math.PI / 2; this.group.add(m); }
-      const y = H + 15.3; lathe(b, 'slate', x, z, [[5.2, y], [5.1, y + .5], [3.4, y + 1.2], [3.1, y + 2], [4.1, y + 3.6], [4.2, y + 5], [3.3, y + 6.8], [1.5, y + 8.4], [1.3, y + 9]], 24); lathe(b, 'trim', x, z, [[1.7, y + 8.8], [1.7, y + 9.3], [1.1, y + 9.4], [1.1, y + 11.6], [1.7, y + 11.8], [1.6, y + 12.2]], 10, st); lathe(b, 'slate', x, z, [[1.7, y + 12.1], [1.5, y + 13.2], [.4, y + 14.6], [.12, y + 18], [0, y + 18.2]], 12);
-    }
+    monuments(this); let b;
     // Cathédrale : façade ouest à deux tours de granit
     b = F(/Cathédrale Saint-Pierre/); if (b) {
       const west = b.r.filter((p) => p[0] < b.bb[0] + 9), z0 = Math.min(...west.map((p) => p[1])), z1 = Math.max(...west.map((p) => p[1])), x = b.bb[0] + 5, w = 9; for (const z of [z0 + w / 2, z1 - w / 2]) { let y = 0; for (const [s, h] of [[w, 14], [w - .5, 11], [w - 1.2, 10], [w - 2.2, 8]]) { put('church', spin(new THREE.BoxGeometry(s, h, s), .5), x, y + h / 2, z, W); put('trim', new THREE.BoxGeometry(s + .9, .6, s + .9), x, y + h, z, lin('#d5cbb8')); for (const [a, c] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) column(x + a * (s / 2 + .1), y, z + c * (s / 2 + .1), .42, h - .5); y += h; } put('slate', new THREE.ConeGeometry(4.6, 3, 4, 1).rotateY(Math.PI / 4), x, y + 1.6, z); }
@@ -147,8 +143,6 @@ export class City {
     for (const re of [/Saint-Sauveur/, /Saint-Germain/, /glise Saint-.tienne/, /Toussaints/, /Saint-Melaine$/]) { b = F(re); if (!b || b.k != 'church') continue; const x = b.bb[0] * .75 + b.bb[2] * .25, z = (b.bb[1] + b.bb[3]) / 2; put('church', spin(new THREE.BoxGeometry(5.5, 10, 5.5), .5), x, b.H + 5, z, W); put('trim', new THREE.BoxGeometry(6.2, .5, 6.2), x, b.H + 10, z, st); lathe(b, 'slate', x, z, [[3.5, b.H + 10.2], [3, b.H + 12], [1.6, b.H + 13.4], [.8, b.H + 14], [.7, b.H + 16], [0, b.H + 19]], 12); }
     // Palais du Commerce : pavillon central et dôme
     b = F(/Palais du Commerce/); if (b) { const x = (b.bb[0] + b.bb[2]) / 2, z = (b.bb[1] + b.bb[3]) / 2, H = b.H; put('grand', new THREE.BoxGeometry(15, 8, 13), x, H + 3, z, st); put('trim', new THREE.BoxGeometry(16, .8, 14), x, H + 7, z, st); put('slate', new THREE.CylinderGeometry(4.5, 10.2, 8, 4).rotateY(Math.PI / 4), x, H + 11, z); put('trim', new THREE.CylinderGeometry(1.1, 1.3, 4, 8), x, H + 17, z, st); put('slate', new THREE.ConeGeometry(1.7, 3, 8), x, H + 20, z); }
-    // Parlement : statues dorées
-    b = F(/Parlement de Bretagne/); if (b) { const zS = b.bb[3], gold = new THREE.MeshStandardMaterial({ color: 0xe0aa3a, metalness: .9, roughness: .3 }); for (const x of [b.bb[0] + 7, b.bb[0] + 13, b.bb[2] - 13, b.bb[2] - 7]) { const g = mergeGeometries([new THREE.ConeGeometry(.55, 2, 10), new THREE.SphereGeometry(.28, 12, 8).translate(0, 1.2, 0), new THREE.CapsuleGeometry(.12, .8, 4, 8).rotateZ(.9).translate(.55, .7, 0)]), m = new THREE.Mesh(g, gold); m.position.set(x, b.H + 2.2, zS - 2); m.castShadow = true; this.group.add(m); } this.parl = { x: (b.bb[0] + b.bb[2]) / 2, z: zS + 9 }; }
   }
   layer(name, mat, off, y) { this.M[name] = this.M[mat].clone(); this.M[name].polygonOffset = true; this.M[name].polygonOffsetFactor = -off * .5; this.M[name].polygonOffsetUnits = -off * 2; this.M[name].vertexColors = false; this.ly = this.ly || {}; this.ly[name] = y; }
   poly(name, outer, holes, s) { const y = this.ly[name], pts = [...outer, ...holes.flat()]; let tri; try { tri = THREE.ShapeUtils.triangulateShape(outer.map((p) => V2(...p)), holes.map((h) => h.map((p) => V2(...p)))); } catch (e) { return; } const c = outer[0], B = this.buf(c[0], c[1], name), k = pts.map((p) => B.v(p[0], y, p[1], 0, 1, 0, p[0] / s, p[1] / s, [1, 1, 1])); for (const t of tri) { const [a, b, d] = t.map((i) => pts[i]), cr = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]); B.i.push(...(cr < 0 ? t : [t[0], t[2], t[1]]).map((i) => k[i])); } }
@@ -161,7 +155,8 @@ export class City {
   ground() {
     const L = (n, m, o, y) => this.layer(n, m, o, y); L('_g', 'ground', 0, 0); L('_grass', 'grass', 1, .02); L('_plaza', 'plaza', 2, .025); L('_pitch', 'pitch', 2, .03); L('_sand', 'sand', 3, .035); L('_ped', 'cobble', 3, .04); L('_kerb', 'kerb', 4, .05); L('_road', 'asphalt', 5, .06); L('_mark', 'kerb', 7, .075); this.M._mark.color.set(0xffffff); this.M._mark.map = null;
     for (const p of this.D.ground) this.poly('_g', pair(p[0]), p.slice(1).map(pair), 4.6);
-    const parks = this.parks = []; for (const g of this.D.green) { const p = pair(g.p); this.poly({ park: '_grass', grass: '_grass', pitch: '_pitch', plaza: '_plaza' }[g.k], p, [], g.k == 'plaza' ? 6 : g.k == 'pitch' ? 4 : 5); if (g.k == 'park') parks.push(p); }
+    const parks = this.parks = []; for (const g of this.D.green) { const p = pair(g.p); this.poly({ park: '_grass', grass: '_grass', pitch: '_pitch', plaza: '_plaza' }[g.k], p, [], g.k == 'plaza' ? 6 : g.k == 'pitch' ? 4 : 5); if (g.k == 'park') parks.push(p); } this.poly('_sand', [[141, -110], [182, -110], [182, -63], [141, -63]], [], 5); // allée sablée devant le Parlement
+   
     const drive = /ary|resid|living|service|busway/; for (const r of this.D.roads) {
       if (r.t && !drive.test(r.k)) continue; if (r.k == 'pedestrian') this.ribbon('_ped', r.pts, r.w + 1, 3.6); else if (r.k == 'living_street') this.ribbon('_ped', r.pts, r.w + 1, 3.6);
       else if (drive.test(r.k)) { this.ribbon('_kerb', r.pts, r.w + .5, 2); this.ribbon('_road', r.pts, r.w, 5); if (/prim|second|tert/.test(r.k) && !r.o) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let d = 2; d + 3 < l; d += 7) { const f = (t) => [a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l]; this.ribbon('_mark', [f(d), f(d + 3)], .14, 1, false); } } }
