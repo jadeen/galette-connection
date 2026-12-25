@@ -1,0 +1,1 @@
+{"name":"galette-connection","private":true,"type":"module","scripts":{"map":"node tools/map.mjs","build":"node tools/build.mjs","start":"node tools/serve.mjs"},"dependencies":{"esbuild":"^0.28.2","polygon-clipping":"^0.15.7","straight-skeleton":"^3.0.0","three":"^0.188.0"}}

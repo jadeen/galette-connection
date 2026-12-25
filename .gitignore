@@ -1,0 +1,7 @@
+node_modules/
+dist/
+data/osm.json
+data/cr.json
+.claude/
+.DS_Store
+galette-connexion.html
