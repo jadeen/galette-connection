@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng, SHOPS, mk, tex } from './textures.js';
-import { customOf, monuments, placesLife } from './places.js';
+import { customOf, monuments, placesLife, hallAt } from './places.js';
 
 const CELL = 250, G = 12;
 const V2 = (x, y) => new THREE.Vector2(x, y);
@@ -25,7 +25,7 @@ export class City {
   }
   buf(x, z, m) { const k = Math.floor(x / CELL) + '_' + Math.floor(z / CELL) + '|' + m; let b = this.chunks.get(k); if (!b) this.chunks.set(k, b = new Buf()); return b; }
   addSeg(ax, az, bx, bz, h, kind = 0) {
-    const s = { ax, az, bx, bz, h, kind }, L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / (G / 2)) || 1, seen = new Set;
+    const s = { ax, az, bx, bz, h, kind }, L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / .5) || 1, seen = new Set;
     for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, k = Math.floor(x / G) * 10007 + Math.floor(z / G); if (!seen.has(k)) { seen.add(k); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(s); } }
   }
   addCirc(x, z, r) { const k = Math.floor(x / G) * 10007 + Math.floor(z / G); if (!this.circ.has(k)) this.circ.set(k, []); this.circ.get(k).push([x, z, r]); }
@@ -39,24 +39,24 @@ export class City {
   }
   // distance libre le long d'un rayon horizontal
   ray(x, z, dx, dz, max, y0 = 1.6, dy = 0) {
-    let best = max; const seen = new Set; for (let t = 0; t <= max + G; t += G / 2) this.near(this.grid, x + dx * t, z + dz * t, .1, (s) => { if (seen.has(s) || s.kind) return; seen.add(s); const ex = s.bx - s.ax, ez = s.bz - s.az, den = dx * ez - dz * ex; if (Math.abs(den) < 1e-6) return; const qx = s.ax - x, qz = s.az - z, u = (qx * ez - qz * ex) / den, w = (qx * dz - qz * dx) / den; if (u > 0 && u < best && w >= 0 && w <= 1 && y0 + dy * u < s.h) best = u; }); return best;
+    let best = max; const seen = new Set; for (let t = 0; t <= max + G; t += G / 2) this.near(this.grid, x + dx * t, z + dz * t, G / 4, (s) => { if (seen.has(s) || s.kind) return; seen.add(s); const ex = s.bx - s.ax, ez = s.bz - s.az, den = dx * ez - dz * ex; if (Math.abs(den) < 1e-6) return; const qx = s.ax - x, qz = s.az - z, u = (qx * ez - qz * ex) / den, w = (qx * dz - qz * dx) / den; if (u > 0 && u < best && w >= 0 && w <= 1 && y0 + dy * u < s.h) best = u; }); return best;
   }
   inBuilding(x, z) { const l = this.bgrid.get(Math.floor(x / 40) * 10007 + Math.floor(z / 40)); return !!l && l.some((b) => inside(x, z, b.r) && !b.h.some((h) => inside(x, z, h))); }
   inWater(x, z) { for (const p of this.waterP) if (inside(x, z, p[0]) && !p.slice(1).some((h) => inside(x, z, h))) return !this.onRoad(x, z, 1.4, 1); return false; }
   onRoad(x, z, pad, br) { let y = false; this.near(this.rgrid, x, z, 12, (s) => { if (!y && (!br || s.b) && this.sd(x, z, s) < s.w / 2 + pad) y = true; }); return y; }
   sd(x, z, s) { const dx = s.bx - s.ax, dz = s.bz - s.az, l = dx * dx + dz * dz; let t = l ? ((x - s.ax) * dx + (z - s.az) * dz) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(x - s.ax - t * dx, z - s.az - t * dz); }
-  street(x, z) { let b = 40, n = null; this.near(this.rgrid, x, z, 30, (s) => { if (!s.n) return; const d = this.sd(x, z, s); if (d < b) { b = d; n = s.n; } }); return n; }
+  street(x, z) { if (hallAt(this, x, z)) return 'Halles Martenot'; let b = 40, n = null; this.near(this.rgrid, x, z, 30, (s) => { if (!s.n) return; const d = this.sd(x, z, s); if (d < b) { b = d; n = s.n; } }); return n; }
   free(x, z, r = 1.2) { for (let k = 0; k < 400; k++) { const a = k * 2.4, d = Math.sqrt(k) * 1.6, X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d; if (this.inBuilding(X, Z) || this.inWater(X, Z)) continue; const o = { x: X, z: Z }; if (!this.push(o, r)) return o; } return { x, z }; }
 
   async build(progress) {
     const D = this.D; this.index(); this.graphs(); progress(.1); await 0;
     this.spotsOnWalls(); let n = 0; for (const b of D.b) { this.building(b); if (++n % 500 == 0) { progress(.1 + .4 * n / D.b.length); await new Promise((r) => setTimeout(r)); } }
     this.landmarks(); this.ground(); progress(.65); await new Promise((r) => setTimeout(r)); this.river(); this.trees(); this.furniture(); placesLife(this); progress(.85); await new Promise((r) => setTimeout(r));
-    for (const [k, b] of this.chunks) { const m = k.split('|')[1], me = new THREE.Mesh(b.geo(), this.M[m]); const gr = m[0] == '_'; me.receiveShadow = true; me.castShadow = !gr && m != 'rail'; me.matrixAutoUpdate = false; this.group.add(me); }
+    for (const [k, b] of this.chunks) { const m = k.split('|')[1], me = new THREE.Mesh(b.geo(), this.M[m]); const gr = m[0] == '_'; me.receiveShadow = true; me.castShadow = !gr && m != 'rail' && m != 'verriere'; me.matrixAutoUpdate = false; this.group.add(me); }
     this.chunks.clear(); this.nightMats = Object.values(this.M).filter((m) => m.emissiveMap); this.map(); progress(1);
   }
   index() {
-    for (const b of this.D.b) { b.r = pair(b.o); b.hr = (b.h || []).map(pair); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of b.r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } b.bb = [x0, z0, x1, z1]; const e = { r: b.r, h: b.hr }; for (let i = Math.floor(x0 / 40); i <= Math.floor(x1 / 40); i++) for (let j = Math.floor(z0 / 40); j <= Math.floor(z1 / 40); j++) { const k = i * 10007 + j; if (!this.bgrid.has(k)) this.bgrid.set(k, []); this.bgrid.get(k).push(e); } }
+    for (const b of this.D.b) { b.r = pair(b.o); b.hr = (b.h || []).map(pair); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of b.r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } b.bb = [x0, z0, x1, z1]; if (customOf(b)?.open) continue; const e = { r: b.r, h: b.hr }; for (let i = Math.floor(x0 / 40); i <= Math.floor(x1 / 40); i++) for (let j = Math.floor(z0 / 40); j <= Math.floor(z1 / 40); j++) { const k = i * 10007 + j; if (!this.bgrid.has(k)) this.bgrid.set(k, []); this.bgrid.get(k).push(e); } }
     this.rgrid = new Map; const sv = this.grid; this.grid = this.rgrid; for (const r of this.D.roads) { const p = r.pts = pair(r.p); for (let i = 1; i < p.length; i++) { this.addSeg(p[i - 1][0], p[i - 1][1], p[i][0], p[i][1], 0); const l = this.grid; } } this.grid = sv;
     // largeur et nom sur chaque segment
     const all = new Map; for (const r of this.D.roads) for (let i = 1; i < r.pts.length; i++) all.set(r.pts[i - 1].join() + '|' + r.pts[i].join(), r); for (const l of this.rgrid.values()) for (const s of l) { const r = all.get([s.ax, s.az].join() + '|' + [s.bx, s.bz].join()); s.w = r.w; s.n = r.n; s.b = r.b; }
@@ -96,7 +96,7 @@ export class City {
       const off = k == 'timber' ? .5 : big ? .7 : k == 'modern' ? .12 : .34, hh = big ? .8 : .32, B = this.buf(cx, cz, 'trim'), P = r.map((p, i) => { const a = r[(i + n - 1) % n], c = r[(i + 1) % n]; let l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1; const n1 = [(p[1] - a[1]) / l1, -(p[0] - a[0]) / l1], n2 = [(c[1] - p[1]) / l2, -(c[0] - p[0]) / l2]; const d = Math.max(.5, 1 + n1[0] * n2[0] + n1[1] * n2[1]); return [p[0] + (n1[0] + n2[0]) / d * off, p[1] + (n1[1] + n2[1]) / d * off]; }), TT = k == 'timber' ? lin('#6a5140') : T, y1 = H + .04, y0 = y1 - hh;
       for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = P[i], c = P[j], ai = r[i], ci = r[j], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < .05) continue; const nx = (c[1] - a[1]) / L, nz = -(c[0] - a[0]) / L; let s = B.v(c[0], y0, c[1], nx, 0, nz, 0, 0, TT); B.v(a[0], y0, a[1], nx, 0, nz, L / 2, 0, TT); B.v(a[0], y1, a[1], nx, 0, nz, L / 2, .3, TT); B.v(c[0], y1, c[1], nx, 0, nz, 0, .3, TT); B.i.push(s, s + 1, s + 2, s, s + 2, s + 3); s = B.v(ci[0], y0 - .15, ci[1], 0, -1, 0, 0, 0, T0); B.v(ai[0], y0 - .15, ai[1], 0, -1, 0, L / 2, 0, T0); B.v(a[0], y0, a[1], 0, -1, 0, L / 2, .2, T0); B.v(c[0], y0, c[1], 0, -1, 0, 0, .2, T0); B.i.push(s, s + 1, s + 2, s, s + 2, s + 3); s = B.v(c[0], y1, c[1], 0, 1, 0, 0, 0, TT); B.v(a[0], y1, a[1], 0, 1, 0, 1, 0, TT); B.v(ai[0], y1 + .02, ai[1], 0, 1, 0, 1, 1, TT); B.v(ci[0], y1 + .02, ci[1], 0, 1, 0, 0, 1, TT); B.i.push(s, s + 1, s + 2, s, s + 2, s + 3); }
     };
-    wall(b.r, false); b.hr.forEach((h) => wall(h, true)); if (cu && cu.rise == null) { b.top = H + 8; return; }
+    if (cu?.open) return; wall(b.r, false); b.hr.forEach((h) => wall(h, true)); if (cu && cu.rise == null) { b.top = H + 8; return; }
     if (b.rv) {
       const B = this.buf(cx, cz, 'slate'), v = []; let mt = 0; for (let i = 0; i < b.rv.length; i += 3) { v.push([b.rv[i], b.rv[i + 1], b.rv[i + 2]]); mt = Math.max(mt, b.rv[i + 2]); }
       const sl = cu ? cu.rise / mt : Math.min(ch ? 1.25 : big ? 1.1 : k == 'timber' ? 1.15 : .95, (big || ch ? 12 : 7) / Math.max(mt, 1)), sc = lin(['#ffffff', '#e8eaf0', '#f4ede6'][R() * 3 | 0]); b.top = H + mt * sl;
@@ -198,6 +198,6 @@ export class City {
   map() { // plan 2D pour la minicarte
     const B = this.D.B, K = this.mk = 2, c = this.mapc = mk((B[2] - B[0]) * K, (B[3] - B[1]) * K), g = c.getContext('2d'); g.scale(K, K); g.translate(-B[0], -B[1]); g.fillStyle = '#d9d3c5'; g.fillRect(B[0], B[1], 5000, 5000); const P = (r) => { g.beginPath(); for (const q of r) { q.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); } g.fill('evenodd'); };
     for (const q of this.D.green) { g.fillStyle = q.k == 'plaza' ? '#eadfc6' : '#a9c98a'; P([pair(q.p)]); } g.fillStyle = '#6fa3c4'; for (const p of this.waterP) P(p); g.lineCap = g.lineJoin = 'round'; for (const [re, col, x] of [[/foot|path|steps/, '#efe9da', 0], [/ped|living/, '#fdf6e2', 2], [/resid|service/, '#fff', 1.5], [/ary/, '#f6cf6a', 2]]) for (const r of this.D.roads) if (re.test(r.k)) { g.strokeStyle = col; g.lineWidth = r.w * .8 + x; g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.stroke(); }
-    for (const b of this.D.b) { g.fillStyle = b.n && /grand|church/.test(b.k) ? '#a88f78' : '#bdb3a3'; P([b.r, ...b.hr]); }
+    for (const b of this.D.b) { g.fillStyle = customOf(b)?.open ? '#e6c79a' : b.n && /grand|church/.test(b.k) ? '#a88f78' : '#bdb3a3'; P([b.r, ...b.hr]); }
   }
 }
